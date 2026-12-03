@@ -98,6 +98,8 @@ input::-webkit-calendar-picker-indicator{margin:0 0 0 4px;flex:none}
 .tm{flex:none;min-width:54px;text-align:center;font-size:12px;font-weight:700;border-radius:9999px;padding:3px 8px;font-variant-numeric:tabular-nums;color:var(--ink)}
 .tm.am{background:var(--yellow)}.tm.pm{background:var(--blue-tint);color:var(--blue-ink)}.tm.eve{background:var(--pink-tint);color:var(--pink-ink)}.tm.none{background:#EEF0F4;color:var(--muted)}
 .sheet tr.p-am td:first-child{box-shadow:inset 4px 0 var(--yellow)}.sheet tr.p-pm td:first-child{box-shadow:inset 4px 0 var(--blue)}.sheet tr.p-eve td:first-child{box-shadow:inset 4px 0 var(--pink)}
+.sheet .c-m{width:88px;min-width:88px}
+.du{flex:none;font-size:11px;font-weight:700;color:var(--green-ink);background:var(--green-tint);border-radius:9999px;padding:2px 8px}
 .daynav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.daynav input{flex:1;min-width:140px;width:auto}.daynav .b{padding:10px 14px}
 .sheetcard{padding:12px}
 .sheet{border-collapse:collapse;width:100%;font-size:15px}
@@ -105,7 +107,7 @@ input::-webkit-calendar-picker-indicator{margin:0 0 0 4px;flex:none}
 .sheet th{background:var(--blue-tint);color:var(--ink);font-weight:700;font-size:13px;padding:8px}
 .sheet th.c-x{padding:0}
 .sheet .c-k{width:44px;min-width:44px;text-align:center;color:var(--muted);font-weight:700}
-.sheet .c-t{min-width:108px}.sheet .c-n{min-width:190px}.sheet .c-x{min-width:150px}
+.sheet .c-t{min-width:100px}.sheet .c-n{min-width:190px}.sheet .c-x{min-width:150px}
 .sheet input:not([type=checkbox]){border:0;border-radius:0;background:transparent;min-height:42px;padding:8px;width:100%;font-size:16px}
 .sheet input:not([type=checkbox]):focus-visible{outline:2px solid var(--blue-ink);outline-offset:-2px;background:#fff}
 .sheet .x{min-width:40px;min-height:40px;font-size:20px}
@@ -328,6 +330,7 @@ function shiftDay(n) { const d = new Date(day + 'T12:00:00'); d.setDate(d.getDat
 async function addPlan() {
   const t = $('#pt').value.trim(); if (!t) return toast('Nhập việc cần làm.');
   const extra = {}; cols().forEach(c => { const v = $('#px_' + c.id)?.value.trim(); if (v) extra[c.id] = v; });
+  const mn = +($('#pmin')?.value); if (mn > 0) extra._min = Math.round(mn);
   const basic = { plan_date: day, title: t }, row = { ...basic, at_time: $('#ptm')?.value || null, extra };
   if (await write(() => sb.from('plans').insert(row), () => sb.from('plans').insert(basic))) load();
 }
@@ -337,7 +340,11 @@ async function updPlan(id, field, v) {
   let patch;
   if (field === 'title') { v = v.trim(); if (!v) { toast('Tên việc không được trống.'); return render(); } patch = { title: v }; }
   else if (field === 'at_time') patch = { at_time: v || null };
-  else patch = { extra: { ...(p.extra || {}), [field]: v } };
+  else if (field === '_min') {
+    const n = Math.round(+v), ex = { ...(p.extra || {}) };
+    if (n > 0) ex._min = n; else delete ex._min;
+    patch = { extra: ex };
+  } else patch = { extra: { ...(p.extra || {}), [field]: v } };
   if (await write(() => sb.from('plans').update(patch).eq('id', id))) { Object.assign(p, patch); saveCache(); } else render();
 }
 async function togglePlan(id, v) {
@@ -416,7 +423,7 @@ function viewMonth() {
   }
   const agenda = Object.keys(byDay).sort().map(d => { const dd = new Date(d + 'T12:00:00');
     return `<div class="ag-day"><button class="ag-h" onclick="setDay('${d}')">${WD[dd.getDay()]} ${d.slice(8)}/${d.slice(5, 7)}<small>${byDay[d].filter(p => p.done).length}/${byDay[d].length} xong ›</small></button>
-      ${byDay[d].slice().sort((a, b) => (a.at_time || '99') < (b.at_time || '99') ? -1 : 1).map(p => `<div class="ag-i ${p.done ? 'done' : ''}"><span class="tm ${part(p.at_time)}">${p.at_time ? esc(p.at_time.slice(0, 5)) : '—'}</span><span class="tt">${esc(p.title)}</span>${p.done ? '<span class="ok">✓</span>' : ''}</div>`).join('')}</div>`; }).join('');
+      ${byDay[d].slice().sort((a, b) => (a.at_time || '99') < (b.at_time || '99') ? -1 : 1).map(p => `<div class="ag-i ${p.done ? 'done' : ''}"><span class="tm ${part(p.at_time)}">${p.at_time ? esc(p.at_time.slice(0, 5)) : '—'}</span><span class="tt">${esc(p.title)}</span>${(p.extra || {})._min ? `<span class="du">${p.extra._min}p</span>` : ''}${p.done ? '<span class="ok">✓</span>' : ''}</div>`).join('')}</div>`; }).join('');
   return `${seg()}<div class="card"><div class="mhead"><div><h2 style="margin:0">Tháng ${m}/${y}</h2><div class="k">${P.length ? 'Xong ' + done + '/' + P.length + ' việc' : 'Chưa có việc nào'} · ${worked.size} ngày chấm công</div></div>
       <div class="ring" style="--p:${pct}"><b>${pct}%</b></div></div>
     <div class="cal"><div class="cal-w">${['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((x, i) => `<span class="${i > 4 ? 'we' : ''}">${x}</span>`).join('')}</div><div class="cal-g">${cells}</div></div>
@@ -426,7 +433,7 @@ function viewMonth() {
 }
 function viewPlan() {
   if (planView === 'month') return viewMonth();
-  const list = dayPlans(), cs = needMig ? [] : cols(), d = P.filter(p => p.done).length;
+  const list = dayPlans(), cs = needMig ? [] : cols(), d = P.filter(p => p.done).length, tot = list.reduce((t, p) => t + (+(p.extra || {})._min || 0), 0);
   const days = [...new Set(P.map(p => p.plan_date))].sort();
   const dd = new Date(day + 'T12:00:00');
   return `${seg()}<div class="card"><h2>Lịch ngày · ${WD[dd.getDay()]} ${day.slice(8)}/${day.slice(5, 7)}</h2>
@@ -435,17 +442,20 @@ function viewPlan() {
     <button class="b g" aria-label="Ngày sau" onclick="shiftDay(1)">▶</button>
     ${day === today() ? '' : '<button class="b g" onclick="setDay(today())">Hôm nay</button>'}</div></div>
   ${needMig ? MIG : ''}
-  <div class="card sheetcard"><div class="tbl"><table class="sheet"><thead><tr><th class="c-k">✓</th>${needMig ? '' : '<th class="c-t">Giờ</th>'}<th class="c-n">Việc cần làm</th>${cs.map(c =>
+  <div class="card sheetcard"><div class="tbl"><table class="sheet"><thead><tr><th class="c-k">✓</th>${needMig ? '' : '<th class="c-t">Giờ</th>'}${needMig ? '' : '<th class="c-m">Phút</th>'}<th class="c-n">Việc cần làm</th>${cs.map(c =>
       `<th class="c-x"><div class="colh"><input value="${esc(c.name)}" aria-label="Tên cột" onchange="renameCol('${c.id}',this.value)"><button class="x" aria-label="Xóa cột ${esc(c.name)}" onclick="delCol('${c.id}')">×</button></div></th>`).join('')}<th class="c-k"></th></tr></thead><tbody>
     ${list.map(p => `<tr class="${p.done ? 'isdone' : ''} p-${part(p.at_time)}"><td class="c-k"><input type="checkbox" aria-label="Xong: ${esc(p.title)}" ${p.done ? 'checked' : ''} onchange="togglePlan('${p.id}',this.checked)"></td>
       ${needMig ? '' : `<td><input type="time" value="${esc((p.at_time || '').slice(0, 5))}" aria-label="Giờ" onchange="updPlan('${p.id}','at_time',this.value)"></td>`}
+      ${needMig ? '' : `<td><input type="number" inputmode="numeric" min="1" step="5" placeholder="phút" value="${(p.extra || {})._min || ''}" aria-label="Làm trong bao nhiêu phút: ${esc(p.title)}" onchange="updPlan('${p.id}','_min',this.value)"></td>`}
       <td><input value="${esc(p.title)}" aria-label="Việc cần làm" onchange="updPlan('${p.id}','title',this.value)"></td>
       ${cs.map(c => `<td><input value="${esc((p.extra || {})[c.id] || '')}" aria-label="${esc(c.name)}" onchange="updPlan('${p.id}','${c.id}',this.value)"></td>`).join('')}
       <td class="c-k"><button class="x" aria-label="Xóa ${esc(p.title)}" onclick="if(confirm('Xóa dòng này?'))delPlan('${p.id}')">×</button></td></tr>`).join('')}
     <tr class="newrow"><td class="c-k">+</td>${needMig ? '' : '<td><input id="ptm" type="time" aria-label="Giờ của dòng mới"></td>'}
+      ${needMig ? '' : '<td><input id="pmin" type="number" inputmode="numeric" min="1" step="5" placeholder="phút" aria-label="Số phút của dòng mới" onkeydown="if(event.key===\'Enter\')addPlan()"></td>'}
       <td><input id="pt" placeholder="Nhập việc mới…" aria-label="Việc mới" onkeydown="if(event.key==='Enter')addPlan()"></td>
       ${cs.map(c => `<td><input id="px_${c.id}" placeholder="${esc(c.name)}" aria-label="${esc(c.name)} của dòng mới" onkeydown="if(event.key==='Enter')addPlan()"></td>`).join('')}<td class="c-k"></td></tr>
     </tbody></table></div>
+    ${tot ? `<div class="k" style="margin-top:10px">Tổng thời gian dự kiến ngày này: <b>${hm(tot)}</b> (${list.filter(p => (p.extra || {})._min).length}/${list.length} việc có số phút)</div>` : ''}
     <div class="act" style="margin-top:12px">${needMig ? '<span></span>' : '<button class="b g" onclick="addCol()">+ Thêm cột</button>'}<button class="b" onclick="addPlan()">Thêm dòng</button></div>
     ${list.length ? '' : '<p class="k" style="margin:10px 0 0">Ngày này chưa có gì. Gõ vào dòng "+" rồi bấm Thêm dòng. Sửa ô nào thì gõ thẳng vào ô đó.</p>'}</div>
   <div class="card"><h2>Tháng ${month.slice(5)}/${month.slice(0, 4)}</h2><div class="k">Hoàn thành ${d}/${P.length}</div><div class="bar"><i style="width:${P.length ? d / P.length * 100 : 0}%"></i></div>
