@@ -356,12 +356,15 @@ function moodCard(d) {
     <div class="moods ${cur ? 'has' : ''}" role="radiogroup" aria-label="Tâm trạng">${MOODS.map(m => `<button class="mo ${cur && cur.mood === m.n ? 'on' : ''}" role="radio" aria-checked="${!!(cur && cur.mood === m.n)}" style="--c:${m.c};--t:${m.t}" onclick="setMood('${d}',${m.n})">${face(m.n)}<span>${m.name}</span></button>`).join('')}</div>
     <input class="mnote" placeholder="${cur ? 'Ghi chú ngắn (không bắt buộc)' : 'Chọn một biểu tượng ở trên'}" value="${esc(cur?.note || '')}" ${cur ? '' : 'disabled'} maxlength="200" aria-label="Ghi chú tâm trạng" onchange="saveMoodNote('${d}',this.value)"></div>`;
 }
+// Cập nhật giao diện NGAY (không chờ máy chủ), lưu ngầm phía sau; lỗi thì trả về như cũ và báo.
 async function setMood(d, lv) {
-  const cur = moodOf(d);
-  const ok = cur && cur.mood === lv // bấm lại đúng biểu tượng đang chọn = bỏ chọn
+  const cur = moodOf(d), before = M.slice(), off = cur && cur.mood === lv; // bấm lại đúng biểu tượng đang chọn = bỏ chọn
+  M = off ? M.filter(x => x.mood_date !== d) : cur ? M.map(x => x.mood_date === d ? { ...x, mood: lv } : x) : [...M, { mood_date: d, mood: lv, note: null }];
+  render();
+  const ok = off
     ? await write(() => sb.from('moods').delete().eq('mood_date', d))
     : await write(() => sb.from('moods').upsert({ user_id: user.id, mood_date: d, mood: lv, note: cur?.note || null }, { onConflict: 'user_id,mood_date' }));
-  if (ok) load();
+  if (ok) saveCache(); else { M = before; render(); }
 }
 async function saveMoodNote(d, v) {
   const cur = moodOf(d); if (!cur) return toast('Chọn một biểu tượng trước.');
