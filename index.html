@@ -100,6 +100,17 @@ input::-webkit-calendar-picker-indicator{margin:0 0 0 4px;flex:none}
 .sheet tr.p-am td:first-child{box-shadow:inset 4px 0 var(--yellow)}.sheet tr.p-pm td:first-child{box-shadow:inset 4px 0 var(--blue)}.sheet tr.p-eve td:first-child{box-shadow:inset 4px 0 var(--pink)}
 .sheet .c-m{width:88px;min-width:88px}
 .du{flex:none;font-size:11px;font-weight:700;color:var(--green-ink);background:var(--green-tint);border-radius:9999px;padding:2px 8px}
+.moods{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.mo{background:#fff;border:2px solid var(--border);border-radius:16px;padding:8px 2px 6px;display:flex;flex-direction:column;align-items:center;gap:4px;min-height:84px;cursor:pointer;font-size:11px;font-weight:500;color:var(--muted);transition:transform .12s,opacity .12s}
+.mo svg{width:100%;max-width:46px;height:auto;display:block}
+.mo span{line-height:1.15;text-align:center}
+.mo:active{transform:scale(.94)}
+.mo.on{border-color:var(--c);background:var(--t);color:var(--ink);font-weight:700;transform:scale(1.06);box-shadow:0 3px 10px rgb(20 40 75/.14)}
+.moods.has .mo:not(.on){opacity:.65}
+.moods.sum .mo{cursor:default;border-color:var(--t);background:var(--t);min-height:0;opacity:1}.moods.sum .mo b{font-size:16px;color:var(--ink)}
+.mnote{margin-top:10px}.mnote:disabled{background:rgb(255 255 255/.5);color:var(--muted)}
+.cal-d .cal-m{position:absolute;left:3px;top:3px;width:15px;height:15px;font-size:0;line-height:0}
+.cal-d .cal-m svg{width:15px;height:auto;display:block}
 .daynav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.daynav input{flex:1;min-width:140px;width:auto}.daynav .b{padding:10px 14px}
 .sheetcard{padding:12px}
 .sheet{border-collapse:collapse;width:100%;font-size:15px}
@@ -173,7 +184,7 @@ const vnd = n => Math.round(n || 0).toLocaleString('vi-VN') + ' ₫';
 const hm = m => Math.floor(m / 60) + 'g' + String(Math.round(m % 60)).padStart(2, '0');
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 
-let user, tab = 'today', month = today().slice(0, 7), E = [], P = [], A = [], offline = false, noAllow = false, needMig = false, day = today(), planView = 'day';
+let user, tab = 'today', month = today().slice(0, 7), E = [], P = [], A = [], M = [], noMood = false, offline = false, noAllow = false, needMig = false, day = today(), planView = 'day';
 let S = { monthly_salary: 0, work_days: 22, hours_per_day: 8, deduction_pct: 10 };
 const rate = () => S.monthly_salary / (S.work_days * S.hours_per_day) || 0;
 localStorage.removeItem('timer'); // dọn phiên bấm giờ của bản cũ
@@ -260,18 +271,20 @@ async function load() {
     const mg = await sb.from('plans').select('at_time,extra').limit(1);
     const mg2 = await sb.from('entries').select('break_minutes').limit(1);
     needMig = !!mg.error || !!mg2.error || !!al.error;
+    const mo = await sb.from('moods').select('*').gte('mood_date', a).lte('mood_date', b);
+    noMood = !!mo.error;
     noAllow = !!al.error; // bảng phụ cấp chưa tạo: app vẫn chạy, mục Phụ cấp báo cần chạy SQL
     if (s.data) S = s.data;
-    E = e.data || []; P = p.data || []; A = al.data || []; offline = false;
+    E = e.data || []; P = p.data || []; A = al.data || []; M = mo.data || []; offline = false;
     saveCache();
   } catch (err) {
     const c = JSON.parse(localStorage.getItem(cacheKey()) || 'null');
     offline = true;
-    if (c) { ({ S, E, P } = c); A = c.A || []; } else { E = []; P = []; }
+    if (c) { ({ S, E, P } = c); A = c.A || []; M = c.M || []; } else { E = []; P = []; }
   }
   render();
 }
-function saveCache() { try { localStorage.setItem(cacheKey(), JSON.stringify({ S, E, P, A })); } catch (_) {} }
+function saveCache() { try { localStorage.setItem(cacheKey(), JSON.stringify({ S, E, P, A, M })); } catch (_) {} }
 async function saveS() {
   const n = { monthly_salary: +$('#ms').value, work_days: +$('#wd').value, hours_per_day: +$('#hd').value, deduction_pct: +$('#dp').value };
   if (n.work_days < 1 || n.hours_per_day < 1 || n.deduction_pct < 0 || n.deduction_pct > 100 || n.monthly_salary < 0) return toast('Kiểm tra lại các con số.');
@@ -305,6 +318,64 @@ async function add(kind) {
     if (kind === 'main') localStorage.setItem('lastBrk', $('#brk' + kind).value || '0'); // lần sau tự điền sẵn
     toast('Đã lưu ' + hm(m) + (b ? ' (nghỉ ' + hm(b) + ')' : '') + '.'); load();
   }
+}
+// ---------- Tâm trạng mỗi ngày (biểu tượng mèo) ----------
+const MOODS = [
+  { n: 1, name: 'Tệ', c: '#188FE4', t: '#E6F2FC' },
+  { n: 2, name: 'Buồn', c: '#F8A4B3', t: '#FDE7EE' },
+  { n: 3, name: 'Bình thường', c: '#C9BFB3', t: '#F7F3EE' },
+  { n: 4, name: 'Vui', c: '#278454', t: '#E5F3EC' },
+  { n: 5, name: 'Tuyệt vời', c: '#F45AA5', t: '#FFF6BF' },
+];
+const moodOf = d => M.find(x => x.mood_date === d);
+// Mặt mèo theo 5 mức: tệ (khóc) · buồn · bình thường · vui · tuyệt vời (mắt trái tim).
+function face(lv) {
+  const fur = ['#188FE4', '#F8A4B3', '#F7F3EE', '#278454', '#FFDE00'][lv - 1], dk = ['#0F70BA', '#EE7D93', '#D9CFC4', '#1E6B45', '#E8A700'][lv - 1];
+  const ink = '#14284B', lite = lv === 4 ? '#fff' : ink;
+  const eyes = {
+    1: `<circle cx="37" cy="47" r="6.5" fill="#fff"/><circle cx="63" cy="47" r="6.5" fill="#fff"/><circle cx="37" cy="49" r="3.2" fill="${ink}"/><circle cx="63" cy="49" r="3.2" fill="${ink}"/><path d="M29 37L44 41M71 37L56 41" stroke="${ink}" stroke-width="2.6" stroke-linecap="round"/><path d="M30 57q-4 6 0 8q4-2 0-8z" fill="#7CC4F5"/>`,
+    2: `<circle cx="37" cy="46" r="6.5" fill="#fff"/><circle cx="63" cy="46" r="6.5" fill="#fff"/><circle cx="37" cy="48" r="3.2" fill="${ink}"/><circle cx="63" cy="48" r="3.2" fill="${ink}"/>`,
+    3: `<circle cx="37" cy="46" r="3.4" fill="${ink}"/><circle cx="63" cy="46" r="3.4" fill="${ink}"/>`,
+    4: `<g fill="none" stroke="${lite}" stroke-width="3" stroke-linecap="round"><path d="M30 48Q37 39 44 48"/><path d="M56 48Q63 39 70 48"/></g>`,
+    5: `<g fill="#D9432E"><path transform="translate(37 46) scale(.62)" d="M0 -3C-6 -12 -15 -2 0 11C15 -2 6 -12 0 -3Z"/><path transform="translate(63 46) scale(.62)" d="M0 -3C-6 -12 -15 -2 0 11C15 -2 6 -12 0 -3Z"/></g><path d="M80 14l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#F45AA5"/><path d="M14 20l1.6 3.8 3.8 1.6-3.8 1.6-1.6 3.8-1.6-3.8-3.8-1.6 3.8-1.6z" fill="#188FE4"/>`,
+  }[lv];
+  const mouth = {
+    1: `<path d="M41 64Q50 55 59 64" fill="none" stroke="${ink}" stroke-width="2.6" stroke-linecap="round"/>`,
+    2: `<path d="M43 61Q50 56 57 61" fill="none" stroke="${ink}" stroke-width="2.4" stroke-linecap="round"/>`,
+    3: `<path d="M44 59H56" stroke="${ink}" stroke-width="2.4" stroke-linecap="round"/>`,
+    4: `<path d="M41 55Q50 68 59 55Z" fill="#D9432E"/>`,
+    5: `<path d="M38 54Q50 74 62 54Z" fill="#D9432E"/><path d="M44 64Q50 69 56 64Q50 62 44 64Z" fill="#F8A4B3"/>`,
+  }[lv];
+  return `<svg viewBox="0 0 100 86" aria-hidden="true"><path d="M21 40L23 12Q24 9 27 11L46 24Z" fill="${fur}"/><path d="M79 40L77 12Q76 9 73 11L54 24Z" fill="${fur}"/><path d="M27 31L27.6 18L38 25.4Z" fill="${dk}"/><path d="M73 31L72.4 18L62 25.4Z" fill="${dk}"/><path d="M14 46C14 28 31 17 50 17C69 17 86 28 86 46C86 66 69 78 50 78C31 78 14 66 14 46Z" fill="${fur}" stroke="${lv === 3 ? '#E4DAD0' : 'none'}" stroke-width="1.5"/><circle cx="26" cy="58" r="5" fill="#F45AA5" opacity="${lv === 2 ? '.45' : '.55'}"/><circle cx="74" cy="58" r="5" fill="#F45AA5" opacity="${lv === 2 ? '.45' : '.55'}"/>${eyes}<path d="M47.4 50.6h5.2q-.3 2.8-2.6 3.4q-2.3-.6-2.6-3.4z" fill="#F45AA5"/>${mouth}</svg>`;
+}
+const NOMOOD = '<div class="banner">Chưa có bảng tâm trạng trên Supabase. Chạy lại file <b>cap_nhat.sql</b> trong SQL Editor rồi tải lại trang.</div>';
+function moodCard(d) {
+  const cur = moodOf(d), dd = new Date(d + 'T12:00:00'), isToday = d === today();
+  if (noMood) return `<div class="card tint-p"><h2>Tâm trạng</h2>${NOMOOD}</div>`;
+  return `<div class="card tint-p"><h2>${isToday ? 'Hôm nay bạn thấy thế nào?' : 'Tâm trạng ngày ' + d.slice(8) + '/' + d.slice(5, 7) + ' (' + WD[dd.getDay()] + ')'}</h2>
+    <div class="moods ${cur ? 'has' : ''}" role="radiogroup" aria-label="Tâm trạng">${MOODS.map(m => `<button class="mo ${cur && cur.mood === m.n ? 'on' : ''}" role="radio" aria-checked="${!!(cur && cur.mood === m.n)}" style="--c:${m.c};--t:${m.t}" onclick="setMood('${d}',${m.n})">${face(m.n)}<span>${m.name}</span></button>`).join('')}</div>
+    <input class="mnote" placeholder="${cur ? 'Ghi chú ngắn (không bắt buộc)' : 'Chọn một biểu tượng ở trên'}" value="${esc(cur?.note || '')}" ${cur ? '' : 'disabled'} maxlength="200" aria-label="Ghi chú tâm trạng" onchange="saveMoodNote('${d}',this.value)"></div>`;
+}
+async function setMood(d, lv) {
+  const cur = moodOf(d);
+  const ok = cur && cur.mood === lv // bấm lại đúng biểu tượng đang chọn = bỏ chọn
+    ? await write(() => sb.from('moods').delete().eq('mood_date', d))
+    : await write(() => sb.from('moods').upsert({ user_id: user.id, mood_date: d, mood: lv, note: cur?.note || null }, { onConflict: 'user_id,mood_date' }));
+  if (ok) load();
+}
+async function saveMoodNote(d, v) {
+  const cur = moodOf(d); if (!cur) return toast('Chọn một biểu tượng trước.');
+  const note = v.trim() || null;
+  if (await write(() => sb.from('moods').update({ note }).eq('mood_date', d))) { cur.note = note; saveCache(); toast('Đã lưu ghi chú.'); }
+}
+function moodSummary() {
+  if (noMood) return `<div class="card"><h2>Tâm trạng tháng này</h2>${NOMOOD}</div>`;
+  const cnt = [0, 0, 0, 0, 0, 0]; M.forEach(x => cnt[x.mood]++);
+  const best = MOODS.reduce((a, m) => cnt[m.n] > cnt[a.n] ? m : a, MOODS[2]);
+  const avg = M.length ? (M.reduce((t, x) => t + x.mood, 0) / M.length).toFixed(1) : null;
+  return `<div class="card"><h2>Tâm trạng tháng này</h2>
+    <div class="moods sum">${MOODS.map(m => `<div class="mo sm" style="--c:${m.c};--t:${m.t}">${face(m.n)}<b>${cnt[m.n]}</b><span>${m.name}</span></div>`).join('')}</div>
+    <div class="k" style="margin-top:10px">${M.length ? `Đã ghi ${M.length} ngày · hay gặp nhất: <b>${best.name}</b> (${cnt[best.n]} ngày) · điểm trung bình <b>${avg}/5</b>` : 'Chưa ghi ngày nào. Chọn biểu tượng ở tab Hôm nay mỗi tối nhé.'}</div></div>`;
 }
 async function addAllow() {
   const name = $('#an').value.trim(), amount = +$('#aa').value;
@@ -386,7 +457,7 @@ const entryRow = e => `<div class="li"><div>${chip(e.kind)}${esc(e.title)}<br><s
 function viewToday() {
   const td = E.filter(e => e.work_date === today()), s = stats(td);
   const tp = P.filter(p => p.plan_date === today());
-  return `${needMig ? MIG : ''}<div class="card tint-y"><h2>Chấm công việc chính</h2>${addForm('main')}</div>
+  return `${moodCard(today())}${needMig ? MIG : ''}<div class="card tint-y"><h2>Chấm công việc chính</h2>${addForm('main')}</div>
     <div class="card"><h2>Năng suất hôm nay</h2><div class="grid">
     <div><div class="k">Tổng thời gian</div><div class="v">${hm(s.mm + s.sm)}</div></div>
     <div><div class="k">Việc chính / phụ</div><div class="v">${hm(s.mm)} / ${hm(s.sm)}</div></div>
@@ -418,8 +489,8 @@ function viewMonth() {
   for (let i = 1; i <= n; i++) {
     const d = month + '-' + String(i).padStart(2, '0'), l = byDay[d] || [], k = l.filter(p => p.done).length, wd = (lead + i - 1) % 7;
     const st = !l.length ? 'none' : k === l.length ? 'all' : k ? 'some' : 'todo';
-    cells += `<button class="cal-d ${st} ${d === today() ? 'now' : ''} ${wd > 4 ? 'we' : ''}" onclick="setDay('${d}')" aria-label="Ngày ${i}/${m}${l.length ? ', xong ' + k + ' trên ' + l.length + ' việc' : ', chưa có lịch'}${worked.has(d) ? ', đã chấm công' : ''}">
-      <b>${i}</b>${worked.has(d) ? '<u title="Đã chấm công"></u>' : ''}${l.length ? `<span>${k}/${l.length}</span><em><i style="width:${k / l.length * 100}%"></i></em>` : ''}</button>`;
+    cells += `<button class="cal-d ${st} ${d === today() ? 'now' : ''} ${wd > 4 ? 'we' : ''}" onclick="setDay('${d}')" aria-label="Ngày ${i}/${m}${l.length ? ', xong ' + k + ' trên ' + l.length + ' việc' : ', chưa có lịch'}${worked.has(d) ? ', đã chấm công' : ''}${moodOf(d) ? ', tâm trạng ' + MOODS[moodOf(d).mood - 1].name : ''}">
+      <b>${i}</b>${worked.has(d) ? '<u title="Đã chấm công"></u>' : ''}${moodOf(d) ? '<span class="cal-m">' + face(moodOf(d).mood) + '</span>' : ''}${l.length ? `<span>${k}/${l.length}</span><em><i style="width:${k / l.length * 100}%"></i></em>` : ''}</button>`;
   }
   const agenda = Object.keys(byDay).sort().map(d => { const dd = new Date(d + 'T12:00:00');
     return `<div class="ag-day"><button class="ag-h" onclick="setDay('${d}')">${WD[dd.getDay()]} ${d.slice(8)}/${d.slice(5, 7)}<small>${byDay[d].filter(p => p.done).length}/${byDay[d].length} xong ›</small></button>
@@ -428,7 +499,7 @@ function viewMonth() {
       <div class="ring" style="--p:${pct}"><b>${pct}%</b></div></div>
     <div class="cal"><div class="cal-w">${['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((x, i) => `<span class="${i > 4 ? 'we' : ''}">${x}</span>`).join('')}</div><div class="cal-g">${cells}</div></div>
     <div class="legend"><span><i class="all"></i>Xong hết</span><span><i class="some"></i>Đang làm</span><span><i class="todo"></i>Chưa làm</span><span><i class="dot"></i>Đã chấm công</span></div></div>
-  <div class="card"><h2>Việc trong tháng</h2>${agenda || empty('Tháng này chưa có lịch. Bấm vào một ngày ở trên để thêm việc.', 'sleep', '#188FE4', '#0F70BA')}
+  ${moodSummary()}<div class="card"><h2>Việc trong tháng</h2>${agenda || empty('Tháng này chưa có lịch. Bấm vào một ngày ở trên để thêm việc.', 'sleep', '#188FE4', '#0F70BA')}
     ${agenda ? '<div class="legend" style="margin-top:12px"><span><i class="am"></i>Sáng</span><span><i class="pm"></i>Chiều</span><span><i class="eve"></i>Tối</span></div>' : ''}</div>`;
 }
 function viewPlan() {
@@ -442,7 +513,7 @@ function viewPlan() {
     <button class="b g" aria-label="Ngày sau" onclick="shiftDay(1)">▶</button>
     ${day === today() ? '' : '<button class="b g" onclick="setDay(today())">Hôm nay</button>'}</div></div>
   ${needMig ? MIG : ''}
-  <div class="card sheetcard"><div class="tbl"><table class="sheet"><thead><tr><th class="c-k">✓</th>${needMig ? '' : '<th class="c-t">Giờ</th>'}${needMig ? '' : '<th class="c-m">Phút</th>'}<th class="c-n">Việc cần làm</th>${cs.map(c =>
+  ${moodCard(day)}<div class="card sheetcard"><div class="tbl"><table class="sheet"><thead><tr><th class="c-k">✓</th>${needMig ? '' : '<th class="c-t">Giờ</th>'}${needMig ? '' : '<th class="c-m">Phút</th>'}<th class="c-n">Việc cần làm</th>${cs.map(c =>
       `<th class="c-x"><div class="colh"><input value="${esc(c.name)}" aria-label="Tên cột" onchange="renameCol('${c.id}',this.value)"><button class="x" aria-label="Xóa cột ${esc(c.name)}" onclick="delCol('${c.id}')">×</button></div></th>`).join('')}<th class="c-k"></th></tr></thead><tbody>
     ${list.map(p => `<tr class="${p.done ? 'isdone' : ''} p-${part(p.at_time)}"><td class="c-k"><input type="checkbox" aria-label="Xong: ${esc(p.title)}" ${p.done ? 'checked' : ''} onchange="togglePlan('${p.id}',this.checked)"></td>
       ${needMig ? '' : `<td><input type="time" value="${esc((p.at_time || '').slice(0, 5))}" aria-label="Giờ" onchange="updPlan('${p.id}','at_time',this.value)"></td>`}

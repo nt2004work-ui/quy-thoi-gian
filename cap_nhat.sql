@@ -24,9 +24,24 @@ alter table plans add column if not exists extra jsonb not null default '{}';  -
 alter table plans add column if not exists created_at timestamptz default now();
 alter table settings add column if not exists plan_cols jsonb not null default '[]'; -- danh sách cột tùy chỉnh
 
+-- 3b) Tâm trạng mỗi ngày (1 = tệ ... 5 = tuyệt vời), mỗi ngày một dòng
+create table if not exists moods (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  mood_date date not null,
+  mood int not null check (mood between 1 and 5),
+  note text,
+  created_at timestamptz default now(),
+  unique (user_id, mood_date)
+);
+alter table moods enable row level security;
+drop policy if exists "own moods" on moods;
+create policy "own moods" on moods for all
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+
 -- 4) Quyền cho người đã đăng nhập (RLS vẫn giới hạn mỗi người chỉ thấy dữ liệu của mình)
 grant usage on schema public to authenticated;
-grant select, insert, update, delete on settings, entries, plans, allowances to authenticated;
+grant select, insert, update, delete on settings, entries, plans, allowances, moods to authenticated;
 
 -- 5) Báo PostgREST nạp lại cấu trúc bảng ngay
 notify pgrst, 'reload schema';
